@@ -28,6 +28,10 @@ Slug the question (lowercase, hyphens, at most 40 chars). Create
 `~/.claude/review-work/decisions/<YYYY-MM-DD>-<slug>/` (not the scratchpad, which gets wiped). Write:
 - `question.md`: the decision as a **broad**, neutral question, with options in alphabetical order, each
   with a short id. No hint of which one the caller leans toward. Several questions get `## Q1`, `## Q2`, …
+  That includes references to a status quo, such as "the chosen option", "the current plan" or "the
+  default". They tell the decider which option is favored. If a criterion needs a baseline, name the
+  baseline's figures (minutes, dollars) without naming the option. (The 2026-12-05 smoke run found
+  this in a loop-written question; the mediator held back the answer, but the question already hinted it.)
 - `questions.json`: `[{"id": "Q1", "text": "...", "options": [{"id": "...", "label": "..."}]}]`
   (the same shape loopd uses).
 - `context.md`: everything relevant, copied in full: pasted text, files, prior discussion, logs. Don't
@@ -62,6 +66,9 @@ Round 1: spawn the asker with only:
 - the ask mode: "gather only" when `fresh_decider` is true, otherwise "decide when done", plus the
   `decision.md`, `decision.json` and `forecast.json` paths and "Forecast requested"
 - `budget` true: "At most 3 rounds of up to 5 questions."
+- always: "Do not open any other file in the case folder (context.md, intent.md, mediator-log.md or anything
+  else): the mediator holds the source, and you only see what you ask for." The asker shares the case
+  folder with `context.md`, so this line is what keeps it out. The eval harness isolates by folder instead.
 
 When the asker ends with `QUESTIONS <path>`:
 - Spawn the mediator on round 1 (on later rounds use SendMessage to the same mediator; load it with
