@@ -25,7 +25,13 @@ change together, so it goes on its own `variant/<name>` branch (see README, "Bra
 | `ledger.backfill` | `none`, `json-only`, `all` | `none` | independent | not built; would import past cases without forecasts |
 | `evals.enabled` | `lean-guess`, `stability`, `order-shuffle` | all three | independent | the outcome eval is always on |
 | `evals.cadence` | `weekly`, `on-change` | `weekly` | independent | waits for a model name in `evals/eval.toml` |
-| `loops.scope` | `skill-first`, `ledger-now`, `all-now` | `skill-first` | independent | loopd lives in `~/Projects/loops` |
+| `loops.scope` | `skill-first`, `ledger-now`, `all-now` | `ledger-now` | independent | loopd lives in `~/Projects/loops` (decision 0002) |
+| `loops.arm` | `off`, `hybrid`, `pull-only` | `off` | coupled with loopd's pipeline | set in loopd's code; the other two need mediator rounds in loopd |
+| `loops.intent` | the loop's brief (prompt; build source note for builder), thesis line | brief | independent | set in loopd's code; not built: thesis line |
+| `loops.intent_grouping` | `per-case`, `per-loop-week` | `per-case` | independent | set in loopd's code; one grade card per case |
+| `loops.forecast_gate` | `metric`, `check` | `metric` | independent | set in loopd's code; `check` would turn a bad forecast into an open decision |
+| `evals.model_source` | `match-both`, `run-eval-flag` | `match-both` | coupled with `run_eval.py` | loopd's `decide-eval` table and `evals/eval.toml` must name the same model |
+| `evals.runner` | by hand, loopd `decide-eval` (weekly) | loopd, draft (off) | independent | on once Kellen pastes the table and names the model |
 
 ## Fixed parts (not elements yet)
 

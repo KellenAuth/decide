@@ -32,4 +32,4 @@ cadence = "weekly"           # scheduled only once Kellen names the model in eva
 stability_reps = 3
 
 [loops]
-scope = "skill-first"        # loopd's own /decide steps are unchanged for now
+scope = "ledger-now"         # loopd files its /decide cases in the ledger, arm "off", with a forecast (decision 0002)
