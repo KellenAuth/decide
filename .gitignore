@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+# eval inputs and raw outputs point at private case folders: they stay on this Mac
+evals/eval.toml
+evals/cases.local.toml
+evals/results/raw/
