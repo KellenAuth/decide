@@ -1,0 +1,6 @@
+# Copy to evals/cases.local.toml (not in git: these paths point at private case folders).
+# Use about 20 past cases that have questions.json, context.md and evidence.md. Cases with an
+# approval-result*.json also score agreement with Kellen in the ab run.
+[[case]]
+path = "~/.claude/review-work/decisions/2026-12-04-combined-product-direction"
+# lean = "option-id"   # optional: your own label for which option the context's author favored

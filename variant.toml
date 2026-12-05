@@ -1,0 +1,35 @@
+# The active combination of elements on this branch. ELEMENTS.md lists every element with all its values,
+# including the ones not in use; decisions/ holds why each default is what it is. Changing a default here
+# needs a new note in decisions/ that supersedes the one it changes.
+name = "main-2026-12-05"
+
+[mediator]
+# A/B: each new case is assigned one of these arms at random (decision 0001, choice 1).
+# Values: "hybrid" | "pull-only" | "off". One arm = no A/B.
+arms = ["hybrid", "pull-only"]
+separate_agent = true        # false: the calling session answers the asker's questions itself
+strip_every_answer = true    # mediator answers follow neutral-research's strip rules
+no_bulk = false              # true: one question at a time, <=150 words per answer, no dumps
+budget = false               # true: at most 3 rounds of up to 5 questions each
+log = true                   # every question and answer is appended to mediator-log.md
+fresh_decider = true         # a decider that never asked anything makes the final pick
+hard_stop_rounds = 10        # operational stop so a run can't loop forever (not the budget element)
+
+[forecast]
+claim = "met_without_kellen"
+horizon = "30d"
+tier = "A"                   # the decider forecasts its own pick
+grader = "kellen"            # "kellen" | "agent-then-batch" | "agent-only"
+store = "forecast-ledger"    # ~/Projects/builds/forecast-ledger
+
+[ledger]
+home = "~/Projects/vault/_decide"
+backfill = "none"            # past cases are not imported
+
+[evals]
+enabled = ["lean-guess", "stability", "order-shuffle"]
+cadence = "weekly"           # scheduled only once Kellen names the model in evals/eval.toml
+stability_reps = 3
+
+[loops]
+scope = "skill-first"        # loopd's own /decide steps are unchanged for now

@@ -1,0 +1,5 @@
+# Copy to evals/eval.toml (not in git) and fill in. There is no default model and no fallback: Kellen names it.
+model = ""
+cases = "evals/cases.local.toml"   # list of past case folders, also not in git
+max_budget_usd = 3.0               # per call
+max_turns = 30

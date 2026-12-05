@@ -39,3 +39,32 @@ Evidence: <path>  |  Decided: <date>
 ## Confidence
 high | medium | low — <one-line reason, based on data coverage>
 ```
+
+## Optional modes (only when the caller's prompt turns one on; otherwise ignore this section)
+
+### Mediator channel
+The caller says "Mediator channel open" and names a case folder. Some or all of the detail lives with a
+mediator you can't see. Ask it for what the evidence doesn't hold.
+- Write your questions to the file the caller names (`questions-<n>.md`). Use a numbered list, one specific
+  factual question per item: numbers, dates, what was tried and what happened, stated constraints, costs, who
+  said what. Don't ask which option anyone prefers or leans toward, and don't ask for the whole source.
+- Then end your turn with exactly one line: `QUESTIONS <path>`.
+- The answers come back as `answers-<n>.md`. Treat them as evidence of the same kind as the evidence file, and
+  cite them as `A<n>.<item>`. "Not in the source" is an answer: it marks a data gap.
+- **Ask mode "gather only"**: don't decide. When you have no more questions, end your turn with exactly
+  `READY`. A different decider makes the pick from the evidence plus the answers.
+- **Ask mode "decide when done"**: when you have no more questions, write the decision files as usual.
+- Don't number your questions past the round count the caller gives, if it gives one.
+
+### Forecast
+The caller says "Forecast requested" and names a `forecast.json` path. For each question, give `p`: the
+probability (0 to 1) that the end product this decision feeds will still satisfy what the person originally
+asked for, **without them having to step in**. Stepping in means overriding the pick, rescuing the work, or
+answering a question the work was blocked on. Base `p` on the evidence and on how much the pick depends on
+the data gaps. Your stated confidence and `p` should agree. Write:
+`{"<question id>": {"p": <number 0-1>, "why": "<one line>"}}`
+
+### decision.json
+When the caller names a `decision.json` path, write exactly
+`{"answers": {"<question id>": {"pick": "<option id or none>", "confidence": "high|medium|low", "answer": "<one or two sentences>"}}}`
+with one entry per question. A single unnumbered question has the id `Q1`.
