@@ -33,3 +33,9 @@ stability_reps = 3
 
 [loops]
 scope = "ledger-now"         # loopd files its /decide cases in the ledger, arm "off", with a forecast (decision 0002)
+
+[output]
+# The elements file (decision 0003): each question of a case as an element with all its options, the value in use,
+# and which picks depend on which, so a pick can be revisited or a combination tried. Kept in the case, the ledger
+# and the project's own file (project.txt). Values: "off" | "multi-question" | "all".
+elements = "multi-question"

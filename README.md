@@ -11,6 +11,9 @@ choice can be re-chosen when the numbers say so.
 4. **Record.** One ledger row per question: question, options, pick, full reasoning, and one forecast,
    `met_without_kellen`. That's the probability that the end product still satisfies Kellen's original brain
    dump without him having to step in.
+   A case with more than one question also gets an **elements** file: each question with all its options,
+   the value in use, and which picks depend on which. The same block is kept in the project's own
+   `ELEMENTS.md`, so the choices live with the project and other combinations can be tried (decision 0003).
 5. **Grade.** Kellen grades each brain dump himself once its end product lands. That outcome is the eval.
 
 The idea for 2–3 is the "inverse handoff" in the vault (`projects/psck/v2-roadmap-2026-08-19.md`). The choices
@@ -46,7 +49,7 @@ scripts/install.sh           # backs up the installed copies, then copies from m
 
 loopd pastes `~/.claude/agents/decision-maker.md` and `neutral-research.md` into its headless /decide steps,
 so an install reaches the loops too. The decider's new sections only switch on when a caller asks for them
-("Mediator channel open", "Forecast requested"). loopd's runs ask for neither, so they behave as before. Keep it
+("Mediator channel open", "Forecast requested", "Elements requested"). loopd's runs ask for neither, so they behave as before. Keep it
 that way until loopd is changed on purpose (`variant.toml` `[loops] scope`).
 
 ## Elements, switches and branches

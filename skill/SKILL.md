@@ -41,8 +41,15 @@ Slug the question (lowercase, hyphens, at most 40 chars). Create
   dump that started that work. In an automated run with no ask from him, copy the loop's or task's brief and
   put `source: brief` on the first line. Only Kellen reads it, when he grades. Never pass it to any agent.
 
-Then run `L new-case <case>`. It assigns this case's arm (`hybrid`, `pull-only` or `off`, at random among
-`variant.toml`'s arms), writes `variant.json`, and prints the arm, the switches and the steps. Follow them.
+Then run `L new-case <case> [--project <file>]`. It assigns this case's arm (`hybrid`, `pull-only` or `off`, at
+random among `variant.toml`'s arms), writes `variant.json`, and prints the arm, the switches and the steps.
+Follow them.
+
+`--project` names the file in the project this decision is about, where its elements are kept (decision 0003):
+`<repo>/ELEMENTS.md` for a code repo, `projects/<name>/ELEMENTS.md` for a vault project, and
+`<slug>-elements.md` beside a vault idea note. Leave it out when the decision belongs to no project. When it
+prints `elements: requested` (`output.elements` in `variant.toml`; by default every case with more than one
+question), the decider also gets "Elements requested" (stage 3 below).
 
 ## 2. Stage 1 — strip (arms `hybrid` and `off`; skipped for `pull-only`)
 Spawn `neutral-research` (fallback: `general-purpose` told to follow `~/.claude/agents/neutral-research.md`
@@ -93,6 +100,9 @@ at `hard_stop_rounds`. Note a hard stop in the report.
 - **arm `off`:** spawn a `decision-maker` with the text of `question.md`, the path of `evidence.decider.md`,
   the same three output paths, and "Forecast requested."
 - Otherwise the asker's own decision files stand.
+- **`elements: requested`:** add "Elements requested" and the path of `elements.json` in the case folder to the
+  prompt of whichever agent writes the decision files (the fresh decider, the `off` decider, or the asker in
+  "decide when done").
 
 Never pass `context.md`, `intent.md`, your own opinion or a summary of the conversation. Don't set a `model`
 override. The model is whatever Kellen has chosen by hand (see his model policy in ~/.claude/CLAUDE.md).
@@ -103,13 +113,20 @@ pick, full reasoning, forecast, arm, repo commit), seals each forecast in `forec
 hash-chained), copies the brain dump and the decision files, and commits. If it fails, report the error. Never
 hand-edit the ledgers.
 
+When elements were requested, `record` also writes `elements.md`: each question as an element with all its
+options, the value in use, its couplings, and how many combinations break no coupling. It keeps the same block in
+the project file from `project.txt`, between `<!-- decide:elements <case> -->` markers, and every later
+`L verdict` rewrites that block. `record` commits only the vault's `_decide/`, so commit the project file under
+that project's own rules (the vault: commit and push). `L elements <case> [--project <file>]` re-renders by hand.
+
 ## 6. Report
 Give Kellen the answer, confidence, the forecast `p`, the "what would change this" list, the arm, and the case
 folder path. If the decision is his to approve and has several parts, use his HTML checkpoint flow
 (`~/.claude/tools/checkpoint.py`) with `decision.md` inline. Don't act on the decision until he approves,
 unless he said up front to proceed automatically. Record what he says:
 `L verdict <case> <qid> approve` or `L verdict <case> <qid> override:<option-id>`. An override counts as
-stepping in when he grades.
+stepping in when he grades. If an override breaks a coupling, the elements block lists it under "Conflicts": tell
+Kellen which other pick it collides with.
 
 ## Grading (Kellen grades each one himself)
 `L due` lists forecasts waiting for his grade, grouped by brain dump. `L grade-page <out.html>` builds a

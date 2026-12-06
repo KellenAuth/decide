@@ -68,3 +68,17 @@ the data gaps. Your stated confidence and `p` should agree. Write:
 When the caller names a `decision.json` path, write exactly
 `{"answers": {"<question id>": {"pick": "<option id or none>", "confidence": "high|medium|low", "answer": "<one or two sentences>"}}}`
 with one entry per question. A single unnumbered question has the id `Q1`.
+
+### Elements
+The caller says "Elements requested" and names an `elements.json` path. Every question is an element, and the
+person will later change single picks or try other combinations, so record which options depend on each other.
+Write exactly:
+`{"couplings": [{"when": {"<qid>": "<option id>"}, "needs": {"<other qid>": ["<option id>", ...]}, "why": "<one line, citing evidence>"}], "flip": {"<qid>": "<one line>"}}`
+- A coupling reads: when this question takes this option, that other question can only take one of these options.
+  `when` and `needs` use option ids from the options file, and `needs` lists every option still allowed.
+- Write one for every dependency the evidence supports, including ones between options you did not pick (an
+  option that rules out another question's option is still a dependency). Leave out mere preferences ("A works
+  better with B") and anything you can't tie to evidence.
+- `flip`: for each question, the one data point that would flip your pick, in one line, matching "What would
+  change this answer".
+- No dependencies found: write `"couplings": []`. That is an answer too.

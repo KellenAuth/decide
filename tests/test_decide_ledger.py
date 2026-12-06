@@ -146,3 +146,60 @@ def test_grade_page_and_apply(env, case, tmp_path):
     assert "resolved 2 forecast(s)" in out
     res = [json.loads(x) for x in (Path(env["DECIDE_HOME"]) / "resolutions.jsonl").read_text().splitlines()]
     assert {r["met"] for r in res} == {False}
+
+
+def elements(case_dir, couplings, flip=None):
+    (case_dir / "elements.json").write_text(json.dumps({"couplings": couplings, "flip": flip or {}}))
+
+
+def test_new_case_requests_elements_for_multi_question_cases(env, case, tmp_path):
+    project = tmp_path / "proj" / "ELEMENTS.md"
+    out = run(env, "new-case", case, "--project", project).stdout
+    assert json.loads((case / "variant.json").read_text())["elements"] is True
+    assert "Elements requested" in out and str(project) in out
+    assert (case / "project.txt").read_text().strip() == str(project)
+    single = tmp_path / "2026-12-05-single"
+    single.mkdir()
+    for name in ("question.md", "context.md"):
+        (single / name).write_text((case / name).read_text())
+    q1 = json.loads((case / "questions.json").read_text())[:1]
+    (single / "questions.json").write_text(json.dumps(q1))
+    out1 = run(env, "new-case", single).stdout
+    assert "elements:" not in out1 and json.loads((single / "variant.json").read_text())["elements"] is False
+
+
+def test_record_writes_elements_into_case_vault_and_project(env, case, tmp_path):
+    project = tmp_path / "proj" / "ELEMENTS.md"
+    project.parent.mkdir()
+    project.write_text("# Elements\n\nhand-written intro stays\n")
+    run(env, "new-case", case, "--project", project)
+    decide(case)
+    elements(case, [{"when": {"Q1": "a-home"}, "needs": {"Q2": ["weekly"]}, "why": "A home is only read weekly."}],
+             {"Q1": "a second machine"})
+    out = run(env, "record", case).stdout
+    assert "elements:" in out and str(project) in out
+    md = (case / "elements.md").read_text()
+    assert "Combinations: 3 of 4 break no coupling." in md
+    assert "coupled with Q2" in md and "| `a-home` | pick, no verdict yet |" in md and "a second machine" in md
+    assert "When Q1 = `a-home`: Q2 must be `weekly`." in md and "Conflicts" not in md
+    assert (Path(env["DECIDE_HOME"]) / "cases" / CASE / "elements.md").read_text() == md
+    text = project.read_text()
+    assert text.startswith("# Elements\n\nhand-written intro stays") and text.count(f"<!-- decide:elements {CASE} -->") == 1
+    assert f"## Elements: {CASE}" in text and "### Couplings" in text
+    # an override that breaks the coupling rewrites the block in place and shows the conflict
+    run(env, "verdict", case, "Q2", "override:daily")
+    text2 = project.read_text()
+    assert text2.count(f"<!-- decide:elements {CASE} -->") == 1 and "### Conflicts" in text2
+    assert "override (pick was `weekly`)" in text2 and "hand-written intro stays" in text2
+    assert "Conflicts" in (Path(env["DECIDE_HOME"]) / "cases" / CASE / "elements.md").read_text()
+
+
+def test_elements_without_couplings_and_bad_couplings(env, case, tmp_path):
+    run(env, "new-case", case)
+    decide(case)
+    run(env, "record", case)
+    md = (case / "elements.md").read_text()
+    assert "listed no couplings" in md and "Combinations: 4 of 4" in md and "no project file" in run(env, "elements", case).stdout
+    elements(case, [{"when": {"Q1": "nope"}, "needs": {"Q2": ["weekly"]}}])
+    r = run(env, "elements", case, ok=False)
+    assert r.returncode == 1 and "is not an option" in r.stdout + r.stderr

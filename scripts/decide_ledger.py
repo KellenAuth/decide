@@ -5,6 +5,9 @@
     decide_ledger.py prep <case>         evidence.decider.md: evidence.md without the strip's audit log
     decide_ledger.py addendum <case>     evidence-addendum.md: the mediator's answers, in round order
     decide_ledger.py record <case>       ledger rows + sealed forecasts, then commit _decide/ in the vault
+    decide_ledger.py elements <case> [--project FILE]
+                                         elements.md: every question as an element (all options, the active pick,
+                                         which picks depend on which); also kept as a block in the project's file
     decide_ledger.py verdict <case> <qid> approve|override:<option-id>
     decide_ledger.py due                 forecasts waiting for Kellen's grade, grouped by brain dump
     decide_ledger.py resolve (--intent ID | --run-id ID) --met yes|no --stepped-in yes|no [--note TEXT]
@@ -17,7 +20,10 @@ Files (in the ledger home, vault `_decide/` by default):
     forecasts.jsonl    forecast-ledger's hash-chained file; claim met_without_kellen
     resolutions.jsonl  Kellen's grades (run_id, met, stepped_in, at, by)
     intents/<id>.md    the brain dump each decision serves, word for word
-    cases/<case>/      question.md, decision.md, decision.json, forecast.json, variant.json
+    cases/<case>/      question.md, decision.md, decision.json, forecast.json, variant.json, elements.json/.md
+
+In the case folder, `project.txt` (optional, one line) names the project file the case's elements block is kept
+in; `new-case --project FILE` writes it.
 
 Environment overrides (tests): DECIDE_HOME, DECIDE_REPO, FL_DIR, DECIDE_NO_GIT=1, DECIDE_NOW (UTC ISO).
 No model is ever called from here.
@@ -28,6 +34,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import itertools
 import json
 import os
 import random
@@ -42,7 +49,9 @@ from pathlib import Path
 REPO = Path(os.environ.get("DECIDE_REPO", Path(__file__).resolve().parent.parent))
 FL_DIR = Path(os.environ.get("FL_DIR", Path.home() / "Projects/builds/forecast-ledger"))
 SECTIONS = ("Answer", "Reasoning", "Strongest case against", "What would change", "Confidence")
-COPY_TO_VAULT = ("question.md", "questions.json", "decision.md", "decision.json", "forecast.json", "variant.json")
+COPY_TO_VAULT = ("question.md", "questions.json", "decision.md", "decision.json", "forecast.json", "variant.json",
+                 "elements.json", "elements.md")
+MAX_COMBOS = 2_000_000  # above this, elements.md says the number of valid combinations was not counted
 
 
 # ----------------------------------------------------------------------------------------------- basics
@@ -158,10 +167,16 @@ def cmd_new_case(a) -> None:
     for name in ("question.md", "context.md"):
         if not (case_dir / name).exists():
             die(f"{case_dir / name} is missing")
-    questions(case_dir)
+    qs = questions(case_dir)
     if (case_dir / "variant.json").exists():
         die(f"{case_dir / 'variant.json'} exists; this case already has its variant")
     v = variant()
+    mode = v.get("output", {}).get("elements", "off")
+    if mode not in ("off", "multi-question", "all"):
+        die(f"variant.toml: output.elements is {mode!r}; expected off, multi-question or all")
+    elements_on = mode == "all" or (mode == "multi-question" and len(qs) > 1)
+    if a.project:
+        (case_dir / "project.txt").write_text(str(Path(a.project).expanduser()) + "\n")
     arms = v["mediator"]["arms"]
     arm = a.arm or random.SystemRandom().choice(arms)
     if arm not in ("hybrid", "pull-only", "off"):
@@ -169,7 +184,7 @@ def cmd_new_case(a) -> None:
     switches = {k: v["mediator"][k] for k in
                 ("separate_agent", "strip_every_answer", "no_bulk", "budget", "log", "fresh_decider", "hard_stop_rounds")}
     record = {"variant": v["name"], "arm": arm, "arms": arms, "assigned": "forced" if a.arm else "random",
-              "switches": switches, "assigned_at": z(now_utc()), **repo_state()}
+              "switches": switches, "elements": elements_on, "assigned_at": z(now_utc()), **repo_state()}
     (case_dir / "variant.json").write_text(json.dumps(record, indent=1) + "\n")
     if not (case_dir / "intent.md").exists():
         print("WARNING: intent.md is missing. Write Kellen's brain dump (his words) before record.")
@@ -181,6 +196,14 @@ def cmd_new_case(a) -> None:
         "off": "strip -> prep -> decide -> record",
     }[arm]
     print("steps: " + steps)
+    if elements_on:
+        print(f"elements: requested (output.elements = {mode}): tell the decider \"Elements requested\" and name "
+              f"{case_dir / 'elements.json'}")
+        if (case_dir / "project.txt").exists():
+            print(f"project file: {(case_dir / 'project.txt').read_text().strip()}")
+        else:
+            print("project file: none yet. Pass --project FILE or write project.txt before record to keep the "
+                  "elements in the project too")
 
 
 # ----------------------------------------------------------------------------------- prep and addendum
@@ -272,6 +295,9 @@ def cmd_record(a) -> None:
     (h / "intents").mkdir(parents=True, exist_ok=True)
     if not (h / "intents" / f"{iid}.md").exists():
         (h / "intents" / f"{iid}.md").write_text(intent_text)
+    elements_note = None
+    if var.get("elements") or (case_dir / "elements.json").exists():
+        elements_note = write_elements(case_dir)
     dest = h / "cases" / case
     dest.mkdir(parents=True, exist_ok=True)
     for name in COPY_TO_VAULT:
@@ -315,9 +341,179 @@ def cmd_record(a) -> None:
     print(f"ledger: {wrote} row(s) in {ledger}; forecasts sealed: {sealed}; intent {iid}")
     for msg in problems:
         print("  " + msg)
+    if elements_note:
+        print(elements_note)
     commit_vault(f"decide: record {case}")
     if any("not sealed" in m for m in problems):
         sys.exit(1)
+
+
+# ------------------------------------------------------------------------------------------- elements
+# Each question is an element: all its options, the active value (the pick, or Kellen's override), and the
+# couplings the decider wrote to elements.json ("when Qa = x, Qb must be one of [...]"). Independent elements can
+# change alone; coupled ones change together. The same block is kept in the project's own file (project.txt) so
+# the choices live with the project, and the count of valid combinations says how many there are to try.
+
+PROJECT_HEADER = """# Elements
+
+Every design choice made for this project, with all its options, the value in use, and which choices depend on
+each other, so any choice can be revisited or another combination tried and measured. Each block below is written
+by /decide (`decide_ledger.py elements`) from one case and rewritten when a verdict changes a pick. Change the
+case, not the block.
+"""
+
+
+def latest_verdicts(case: str) -> dict:
+    out = {}
+    for r in read_jsonl(home() / "ledger.jsonl"):
+        if r.get("type") == "verdict" and str(r.get("run_id", "")).startswith(f"decide.{case}."):
+            out[r["run_id"]] = r.get("verdict")
+    return out
+
+
+def check_couplings(couplings: list, qs: list[dict]) -> list[str]:
+    ids = {q["id"]: {o["id"] for o in q["options"]} for q in qs}
+    errs = []
+    for i, c in enumerate(couplings, 1):
+        when, needs = c.get("when"), c.get("needs")
+        if not isinstance(when, dict) or not when or not isinstance(needs, dict) or not needs:
+            errs.append(f"coupling {i}: needs a non-empty 'when' and 'needs'")
+            continue
+        for q, o in when.items():
+            if o not in ids.get(q, ()):
+                errs.append(f"coupling {i}: 'when' {q} = {o!r} is not an option")
+        for q, allowed in needs.items():
+            if not isinstance(allowed, list) or not allowed or any(x not in ids.get(q, ()) for x in allowed):
+                errs.append(f"coupling {i}: 'needs' {q} in {allowed!r} is not a list of options")
+    return errs
+
+
+def breaks(c: dict, combo: dict) -> bool:
+    return (all(combo.get(q) == o for q, o in c["when"].items())
+            and any(combo.get(q) not in allowed for q, allowed in c["needs"].items()))
+
+
+def count_valid(qs: list[dict], couplings: list, coupled: set) -> tuple[int | None, int]:
+    """(combinations that break no coupling, all combinations). Only the coupled questions are enumerated."""
+    total, free = 1, 1
+    for q in qs:
+        total *= len(q["options"])
+        if q["id"] not in coupled:
+            free *= len(q["options"])
+    inner = [q for q in qs if q["id"] in coupled]
+    if total // free > MAX_COMBOS:
+        return None, total
+    ids = [q["id"] for q in inner]
+    n = sum(1 for combo in itertools.product(*[[o["id"] for o in q["options"]] for q in inner])
+            if not any(breaks(c, dict(zip(ids, combo))) for c in couplings))
+    return n * free, total
+
+
+def cell(s) -> str:
+    return " ".join(str(s or "").split()).replace("|", "\\|")
+
+
+def render_elements(case_dir: Path, level: int = 1) -> str:
+    qs = questions(case_dir)
+    if not (case_dir / "decision.json").exists():
+        die(f"{case_dir / 'decision.json'} is missing")
+    decision = json.loads((case_dir / "decision.json").read_text())["answers"]
+    el = json.loads((case_dir / "elements.json").read_text()) if (case_dir / "elements.json").exists() else {}
+    couplings, flip = el.get("couplings") or [], el.get("flip") or {}
+    errs = check_couplings(couplings, qs)
+    if errs:
+        die("elements.json: " + "; ".join(errs))
+    case = case_dir.name
+    verdicts = latest_verdicts(case)
+    active, how = {}, {}
+    for q in qs:
+        pick = (decision.get(q["id"]) or {}).get("pick")
+        v = verdicts.get(run_id(case, q["id"])) or ""
+        if v.startswith("override:"):
+            active[q["id"]], how[q["id"]] = v.split(":", 1)[1], f"override (pick was `{pick}`)"
+        else:
+            active[q["id"]], how[q["id"]] = pick, "approved" if v == "approve" else "pick, no verdict yet"
+    partners: dict[str, set] = {}
+    for c in couplings:
+        group = set(c["when"]) | set(c["needs"])
+        for q in group:
+            partners.setdefault(q, set()).update(group - {q})
+    valid, total = count_valid(qs, couplings, set(partners))
+    h1, h2 = "#" * level, "#" * (level + 1)
+    out = [f"{h1} Elements: {case}", "",
+           f"From `{case_dir}`, written {local_iso(now_utc())[:10]}. Each question is an element with all its options and "
+           "the value in use. Independent elements can change alone; coupled ones only together with their partners.",
+           ""]
+    if valid is None:
+        out.append(f"Combinations: {total:,} (not counted: more than {MAX_COMBOS:,} among the coupled questions).")
+    else:
+        out.append(f"Combinations: {valid:,} of {total:,} break no coupling.")
+    if not couplings:
+        out.append("The decider listed no couplings, so every element is shown as independent.")
+    out += ["", "| element | question | options (in use in bold) | in use | how | kind | would flip when |",
+            "|---|---|---|---|---|---|---|"]
+    for q in qs:
+        qid = q["id"]
+        opts = ", ".join(f"**`{o['id']}`**" if o["id"] == active[qid] else f"`{o['id']}`" for o in q["options"])
+        kind = f"coupled with {', '.join(sorted(partners[qid]))}" if qid in partners else "independent"
+        out.append(f"| {qid} | {cell(q.get('text'))} | {opts} | `{active[qid]}` | {how[qid]} | {kind} | {cell(flip.get(qid))} |")
+    if couplings:
+        out += ["", f"{h2} Couplings", ""]
+        for i, c in enumerate(couplings, 1):
+            when = " and ".join(f"{q} = `{o}`" for q, o in c["when"].items())
+            needs = "; ".join(f"{q} must be " + " or ".join(f"`{x}`" for x in allowed) for q, allowed in c["needs"].items())
+            out.append(f"{i}. When {when}: {needs}. {cell(c.get('why'))}".rstrip())
+    broken = [i for i, c in enumerate(couplings, 1) if breaks(c, active)]
+    if broken:
+        out += ["", f"{h2} Conflicts", "",
+                "The values in use break coupling " + ", ".join(map(str, broken)) + ". Re-decide one side."]
+    return "\n".join(out) + "\n"
+
+
+def project_file(case_dir: Path, given: str | None) -> Path | None:
+    if given:
+        p = Path(given).expanduser().resolve()
+        (case_dir / "project.txt").write_text(str(p) + "\n")
+        return p
+    if (case_dir / "project.txt").exists():
+        raw = (case_dir / "project.txt").read_text().strip()
+        return Path(raw).expanduser().resolve() if raw else None
+    return None
+
+
+def keep_in_project(path: Path, case: str, block: str) -> None:
+    start, end = f"<!-- decide:elements {case} -->", f"<!-- /decide:elements {case} -->"
+    text = path.read_text() if path.exists() else PROJECT_HEADER
+    new = f"{start}\n{block.rstrip()}\n{end}"
+    if start in text and end in text:
+        text = text[:text.index(start)] + new + text[text.index(end) + len(end):]
+    else:
+        text = text.rstrip() + "\n\n" + new + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def write_elements(case_dir: Path, project: str | None = None, copy_to_vault: bool = False) -> str:
+    (case_dir / "elements.md").write_text(render_elements(case_dir))
+    note = f"elements: {case_dir / 'elements.md'}"
+    if copy_to_vault and (home() / "cases" / case_dir.name).is_dir():
+        for name in ("elements.json", "elements.md"):
+            if (case_dir / name).exists():
+                shutil.copy2(case_dir / name, home() / "cases" / case_dir.name / name)
+    p = project_file(case_dir, project)
+    if p:
+        keep_in_project(p, case_dir.name, render_elements(case_dir, level=2))
+        note += f"; kept in {p} (commit it under that project's own rules)"
+    else:
+        note += "; no project file (project.txt), so it is kept in the case and the ledger only"
+    return note
+
+
+def cmd_elements(a) -> None:
+    case_dir = Path(a.case).expanduser().resolve()
+    print(write_elements(case_dir, a.project, copy_to_vault=True))
+    if (home() / "cases" / case_dir.name).is_dir():
+        commit_vault(f"decide: elements {case_dir.name}")
 
 
 # -------------------------------------------------------------------------------------------- verdict
@@ -331,6 +527,8 @@ def cmd_verdict(a) -> None:
         die(f"{rid} is not in the ledger; record the case first")
     append_jsonl(home() / "ledger.jsonl", {"type": "verdict", "run_id": rid, "verdict": a.verdict, "at": z(now_utc())})
     print(f"{rid}: {a.verdict}")
+    if (case_dir / "elements.md").exists():
+        print(write_elements(case_dir, copy_to_vault=True))
     commit_vault(f"decide: verdict {rid}")
 
 
@@ -543,6 +741,9 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="decide_ledger", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("new-case"); p.add_argument("case"); p.add_argument("--arm", help="force an arm (evals only)")
+    p.add_argument("--project", help="the project file this case's elements are kept in (written to project.txt)")
+    p = sub.add_parser("elements"); p.add_argument("case")
+    p.add_argument("--project", help="the project file to keep the elements block in (saved to project.txt)")
     p = sub.add_parser("prep"); p.add_argument("case")
     p = sub.add_parser("addendum"); p.add_argument("case")
     p = sub.add_parser("record"); p.add_argument("case"); p.add_argument("--source", default="live")
@@ -555,7 +756,7 @@ def main(argv=None) -> None:
     p = sub.add_parser("apply-grades"); p.add_argument("result")
     p = sub.add_parser("report"); p.add_argument("--k", type=int, default=5)
     a = ap.parse_args(argv)
-    {"new-case": cmd_new_case, "prep": cmd_prep, "addendum": cmd_addendum, "record": cmd_record,
+    {"new-case": cmd_new_case, "prep": cmd_prep, "addendum": cmd_addendum, "record": cmd_record, "elements": cmd_elements,
      "verdict": cmd_verdict, "due": cmd_due, "resolve": cmd_resolve, "grade-page": cmd_grade_page,
      "apply-grades": cmd_apply_grades, "report": cmd_report}[a.cmd](a)
 

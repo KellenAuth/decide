@@ -32,6 +32,8 @@ change together, so it goes on its own `variant/<name>` branch (see README, "Bra
 | `loops.forecast_gate` | `metric`, `check` | `metric` | independent | set in loopd's code; `check` would turn a bad forecast into an open decision |
 | `evals.model_source` | `match-both`, `run-eval-flag` | `match-both` | coupled with `run_eval.py` | loopd's `decide-eval` table and `evals/eval.toml` must name the same model |
 | `evals.runner` | by hand, loopd `decide-eval` (weekly) | loopd, draft (off) | independent | on once Kellen pastes the table and names the model |
+| `output.elements` | `off`, `multi-question`, `all` | `multi-question` | independent | decision 0003: the decider writes couplings to `elements.json`; `record` renders `elements.md` |
+| `output.project_file` | `<repo>/ELEMENTS.md`, `docs/ELEMENTS.md`, a section in the main doc | `<repo>/ELEMENTS.md` (vault: `projects/<name>/ELEMENTS.md`, `<slug>-elements.md` beside an idea) | independent | decision 0003; passed per case with `new-case --project` |
 
 ## Fixed parts (not elements yet)
 
