@@ -36,7 +36,7 @@ Data lives outside the repo. Case folders are in `~/.claude/review-work/decision
 forecasts, grades and brain dumps are in the vault, `~/Projects/vault/_decide/` (in git, backed up). Forecasts
 are sealed with forecast-ledger (`~/Projects/builds/forecast-ledger`, claim `met_without_kellen`).
 
-**No case material goes in this repo.** Case folders hold raw context, including Accendo design work,
+**No case material goes in this repo.** Case folders hold raw context, including private design work,
 which stays off GitHub until its charter's conditions are met. Eval case lists and raw eval outputs are
 gitignored. Only the summaries' numbers are committed.
 
